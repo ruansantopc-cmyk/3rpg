@@ -672,58 +672,71 @@ thUI=function(){thBox.innerHTML=Object.keys(TH).map(n=>`<button class="${(S.th||
  thBox.querySelectorAll('canvas').forEach((c,i)=>scene(c.getContext('2d'),Object.keys(TH)[i],300,150,3))};
 theme(S.th);thUI();
 </script>
-<style>#rkp{position:fixed;inset:0;z-index:14;background:#05050ff2;display:none;overflow:auto;padding:12px 12px 90px}#rkp ol{list-style:none;padding:0;margin:8px 0}#rkp li{display:flex;gap:8px;padding:9px 6px;border-bottom:1px solid #22224a}#rkp li b{min-width:34px}#rkp li span{flex:1;overflow-wrap:anywhere}#rkp li.eu{color:var(--y);background:#ffe60014}#nav button{font-size:13px}</style>
+<style>#rkp{position:fixed;inset:0;z-index:14;background:#05050ff2;display:none;overflow:auto;padding:12px 12px 90px}#rkp ol{list-style:none;padding:0;margin:8px 0}#rkp li{display:flex;gap:8px;padding:9px 6px;border-bottom:1px solid #22224a}#rkp li b{min-width:34px}#rkp li span{flex:1;overflow-wrap:anywhere}#rkp li.eu{color:var(--y);background:#ffe60014}#nav button{font-size:13px}#rkf input{width:100%;margin-bottom:8px}</style>
 <script>
-/* ===== Ranking online (Supabase) ===== */
-const RANK_CFG={
-  url:'https://yymscfudlewwkvimquph.supabase.co',
-  key:'sb_publishable_Vo4aAOr1bO8fyx1jB9yfvw_b7OMLbfI' // chave pública
-};
+/* ===== Conta e ranking online (Supabase) ===== */
 (()=>{
-const LS='rpgfit_rank';let me={};try{me=JSON.parse(localStorage.getItem(LS))||{}}catch(e){}
+const URL_='https://yymscfudlewwkvimquph.supabase.co',KEY_='sb_publishable_Vo4aAOr1bO8fyx1jB9yfvw_b7OMLbfI'; // chave pública
+const LS='rpgfit_conta';let me={};try{me=JSON.parse(localStorage.getItem(LS))||{}}catch(e){}
 const keep=()=>{try{localStorage.setItem(LS,JSON.stringify(me))}catch(e){}};
-const base=RANK_CFG.url.replace(/\/+$/,''),ready=base&&RANK_CFG.key;
-let sent='',timer;
-// Cada jogador tem um id e um segredo: só quem tem o segredo altera a própria linha
-const rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-if(!me.id||!me.sg){me={id:rand(),sg:rand(),on:0};keep()}
-async function rpc(fn,body){const h={apikey:RANK_CFG.key,'Content-Type':'application/json'};
- if(RANK_CFG.key.startsWith('eyJ'))h.Authorization='Bearer '+RANK_CFG.key;
- const r=await fetch(base+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(body||{})});
+async function rpc(fn,body){const r=await fetch(URL_+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:KEY_,'Content-Type':'application/json'},body:JSON.stringify(body||{})});
  if(!r.ok)throw new Error(r.status+' '+await r.text());const t=await r.text();return t?JSON.parse(t):null}
-async function send(){if(!ready||!me.on)return;const n=String(S.n).slice(0,20),xp=Math.round(S.xp),k=n+'|'+xp;if(k==sent)return;
- await rpc('rank_salvar',{p_id:me.id,p_segredo:me.sg,p_n:n,p_xp:xp});sent=k}
-const soon=()=>{clearTimeout(timer);timer=setTimeout(()=>send().catch(()=>{}),1500)};
-const _r=render;render=function(){_r();soon()};
-addEventListener('online',soon);
+const valid=d=>d&&Number.isFinite(d.xp)&&d.at&&A.every(a=>Number.isFinite(d.at[a]))&&Array.isArray(d.log)&&Array.isArray(d.c)&&d.c.every(e=>e&&typeof e.n=='string'&&!/[<>]/.test(e.n)&&A.includes(e.a))&&!/[<>]/.test(d.n);
+const xpNow=()=>Math.max(0,Math.min(1e7,Math.round(S.xp)));
+let pulled=false,sent='',leaving=false,queue=Promise.resolve();
+// Troca o progresso deste aparelho e recarrega o jogo
+function swap(novo){leaving=true;S=novo;save();location.reload()}
+const fromCloud=d=>swap(Object.assign(newS(),d));
+function lost(){me={};keep();pulled=false;ui();msg('Sua sessão acabou. Entre de novo.')}
+async function step(){if(!me.token||leaving)return;
+ if(!pulled){const r=await rpc('conta_carregar',{p_token:me.token});if(r.erro)return lost();
+  if(r.ver!==me.ver){me.ver=r.ver;keep();if(valid(r.save))return fromCloud(r.save)}else sent=me.sent||'';
+  pulled=true}
+ const k=JSON.stringify(S);if(k==sent)return;
+ const r=await rpc('conta_salvar',{p_token:me.token,p_ver:me.ver,p_xp:xpNow(),p_save:JSON.parse(k)});
+ if(r.erro=='sessao')return lost();
+ if(r.erro=='antigo'){pulled=false;me.ver=0;return step()}
+ me.ver=r.ver;sent=me.sent=k;keep()}
+const sync=()=>queue=queue.catch(()=>{}).then(step);
+const quiet=()=>sync().catch(e=>console.warn('conta',e));
+setInterval(quiet,4000);addEventListener('online',quiet);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pulled=false;quiet()});
 
 const p=document.createElement('div');p.id='rkp';
-p.innerHTML=`<div class="wrap"><div class="card pu"><h2>🏆 Ranking dos guerreiros</h2>
-<div class="row"><input id="rkn" maxlength="20" placeholder="Seu nome" aria-label="Seu nome"><button class="g" id="rkj"></button><button class="r" id="rkx">Sair do ranking</button></div>
-<p><small>Quem abrir o ranking vê seu nome, XP, nível e Rank.</small></p><p id="rkm" role="status"></p><ol id="rkl"></ol>
-<div class="row"><button id="rku">↻ Atualizar</button><button id="rkf">Fechar</button></div></div></div>`;
+p.innerHTML=`<div class="wrap"><div class="card pu"><h2>👤 Sua conta</h2>
+<form id="rkf"><input id="rku" maxlength="20" placeholder="Nome de usuário" aria-label="Nome de usuário" autocomplete="username"><input id="rks" type="password" maxlength="60" placeholder="Senha (mínimo 6)" aria-label="Senha" autocomplete="current-password">
+<div class="row"><button class="g" id="rkin">Entrar</button><button type="button" id="rknew">Criar conta</button></div></form>
+<div id="rklog"><p id="rkwho"></p><div class="row"><button id="rkout">Sair da conta</button><button class="r" id="rkdel">Excluir conta</button></div></div>
+<p id="rkm" role="status"></p></div>
+<div class="card"><h2>🏆 Ranking dos guerreiros</h2><ol id="rkl"></ol><div class="row"><button id="rkup">↻ Atualizar</button><button id="rkx">Fechar</button></div></div></div>`;
 document.body.append(p);
 const msg=t=>$('rkm').textContent=t;
-function ui(){$('rkj').textContent=me.on?'Salvar nome':'Entrar no ranking';$('rkx').style.display=me.on?'':'none'}
-function row(pos,u,eu){const li=document.createElement('li'),a=document.createElement('b'),n=document.createElement('span'),v=document.createElement('small'),l=lvl(u.xp);
- if(eu)li.className='eu';a.textContent=pos;n.textContent=u.n+(eu?' (você)':'');v.textContent=`Rank ${RK[rk(l)]} · Nv ${l} · ${u.xp.toLocaleString('pt-BR')} XP`;li.append(a,n,v);$('rkl').append(li)}
-async function load(){if(!ready){msg('Ranking ainda não configurado.');return}msg('Carregando…');
- try{await send().catch(()=>{});
-  const j=await rpc('rank_listar');
-  const L=(j||[]).map(u=>[u.id,u]);
-  $('rkl').textContent='';L.forEach(([id,u],i)=>row(['🥇','🥈','🥉'][i]||(i+1)+'º',u,me.on&&id==me.id));
-  if(me.on&&!L.some(([id])=>id==me.id))row('—',{n:S.n,xp:S.xp},true);
-  msg(L.length?'':'Ninguém no ranking ainda. Seja o primeiro!')}
- catch(e){msg('Não deu para carregar o ranking. Confira sua internet e tente de novo.');console.warn('ranking',e)}}
-$('rkj').onclick=async()=>{const n=$('rkn').value.replace(/[<>]/g,'').trim();if(!n){msg('Digite seu nome.');return}
- S.n=n;me.on=1;keep();render();clearTimeout(timer);ui();
- if(ready){try{await send()}catch(e){msg('Não deu para enviar sua pontuação. Tente de novo.');console.warn('ranking',e);return}}load()};
-$('rkx').onclick=async()=>{if(!confirm('Remover seu nome do ranking?'))return;
- try{if(ready)await rpc('rank_sair',{p_id:me.id,p_segredo:me.sg});me.on=0;sent='';keep();ui();load()}catch(e){msg('Não deu para sair agora. Tente de novo.')}};
-$('rku').onclick=load;
-$('rkf').onclick=()=>p.style.display='none';
-const b=document.createElement('button');b.textContent='🏆 Ranking';b.onclick=()=>{$('rkn').value=S.n;ui();p.style.display='block';load()};$('nav').append(b);
-soon();
+function ui(){$('rkf').style.display=me.token?'none':'';$('rklog').style.display=me.token?'':'none';$('rkwho').textContent=me.token?'Conectado como '+me.usuario:''}
+function row(pos,u){const li=document.createElement('li'),a=document.createElement('b'),n=document.createElement('span'),v=document.createElement('small'),l=lvl(u.xp),eu=me.usuario&&u.usuario.toLowerCase()==me.usuario.toLowerCase();
+ if(eu)li.className='eu';a.textContent=pos;n.textContent=u.usuario+(eu?' (você)':'');v.textContent=`Rank ${RK[rk(l)]} · Nv ${l} · ${u.xp.toLocaleString('pt-BR')} XP`;li.append(a,n,v);$('rkl').append(li)}
+async function load(){$('rkl').textContent='Carregando…';
+ try{await sync().catch(()=>{});const L=await rpc('contas_ranking')||[];$('rkl').textContent=L.length?'':'Ninguém no ranking ainda. Crie sua conta!';L.forEach((u,i)=>row(['🥇','🥈','🥉'][i]||(i+1)+'º',u))}
+ catch(e){$('rkl').textContent='Não deu para carregar o ranking. Confira sua internet.';console.warn('ranking',e)}}
+const ERR={usuario:'O nome precisa ter de 3 a 20 letras ou números.',senha:'A senha precisa ter pelo menos 6 caracteres.',existe:'Esse nome já existe. Escolha outro ou toque em Entrar.',login:'Nome ou senha incorretos.',bloqueado:'Muitas tentativas. Espere 15 minutos.'};
+let busy=false;
+async function guard(fn){if(busy)return;busy=true;msg('Aguarde…');try{await fn()}catch(e){msg('Não deu certo. Confira sua internet e tente de novo.');console.warn('conta',e)}busy=false}
+function logged(r){me={token:r.token,usuario:r.usuario,ver:r.ver};keep();$('rks').value=''}
+$('rknew').onclick=()=>guard(async()=>{const u=$('rku').value.trim(),s=$('rks').value,old=S.n;if(u.length<3){msg(ERR.usuario);return}
+ S.n=u;const r=await rpc('conta_criar',{p_usuario:u,p_senha:s,p_xp:xpNow(),p_save:S});
+ if(r.erro){S.n=old;msg(ERR[r.erro]);return}
+ logged(r);pulled=true;sent='';render();ui();msg('Conta criada! Seu progresso está salvo nela.');await load()});
+$('rkf').onsubmit=e=>{e.preventDefault();guard(async()=>{const r=await rpc('conta_entrar',{p_usuario:$('rku').value,p_senha:$('rks').value});
+ if(r.erro){msg(ERR[r.erro]);return}
+ if(S.xp>0&&!confirm('Entrar vai trocar o progresso deste aparelho ('+S.xp+' XP) pelo da conta. Continuar?')){await rpc('conta_sair',{p_token:r.token});msg('');return}
+ logged(r);if(valid(r.save))fromCloud(r.save);else{pulled=true;sent='';await sync();ui();load()}})};
+$('rkout').onclick=()=>{if(!confirm('Sair da conta? O progresso fica salvo nela e este aparelho volta ao começo.'))return;
+ guard(async()=>{pulled=false;await sync();if(leaving)return;if(me.token){await rpc('conta_sair',{p_token:me.token});me={};keep();swap(Object.assign(newS(),{tut:1}))}})};
+$('rkdel').onclick=()=>{if(!confirm('Excluir sua conta e tirar seu nome do ranking? Não dá para desfazer.'))return;
+ guard(async()=>{await rpc('conta_excluir',{p_token:me.token});me={};keep();ui();msg('Conta excluída.');await load()})};
+$('rkup').onclick=load;
+$('rkx').onclick=()=>p.style.display='none';
+const b=document.createElement('button');b.textContent='🏆 Ranking';b.onclick=()=>{ui();msg(me.token?'':'Já tem conta? Toque em Entrar. É novo? Toque em Criar conta.');p.style.display='block';load()};$('nav').append(b);
+quiet();
 })();
 </script>
 </body></html>
